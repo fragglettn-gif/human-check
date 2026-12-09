@@ -1,39 +1,631 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="color-scheme" content="dark light">
-  <!-- Технический запрет сетевых запросов и отправки форм: введённый текст не покидает устройство -->
-  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
-  <title>Human Check</title>
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <canvas id="fx" aria-hidden="true"></canvas>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#080808">
+  <title>HUMAN CHECK</title>
 
-  <main id="app">
-    <section id="screen-main" class="screen is-active">
-      <h1 class="title">Напишите "коч", если вы не бот</h1>
-      <form id="form" novalidate>
-        <input id="answer" class="field" type="text" placeholder="Введите ответ..."
-               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-               enterkeyhint="done" maxlength="64" aria-label="Ответ">
-        <button type="submit" class="btn">Проверить</button>
-      </form>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    :root {
+      --gold: #d6ad62;
+      --gold-light: #ffe4a3;
+      --black: #080808;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background:
+        radial-gradient(ellipse at 50% 45%, #211a10 0%, #0c0b09 38%, #050505 78%);
+      color: #fff;
+      font-family: Arial, Helvetica, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    #effects {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .app {
+      width: min(100% - 36px, 430px);
+      text-align: center;
+      position: relative;
+      z-index: 2;
+      padding: 32px 0;
+      transition: transform .12s;
+    }
+
+    .brand {
+      color: var(--gold);
+      font-size: 11px;
+      letter-spacing: 7px;
+      font-weight: bold;
+      margin-bottom: 48px;
+      opacity: .9;
+    }
+
+    .symbol {
+      width: 76px;
+      height: 76px;
+      border: 1px solid rgba(214,173,98,.65);
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      margin: 0 auto 28px;
+      color: var(--gold-light);
+      font-size: 30px;
+      box-shadow: 0 0 35px rgba(214,173,98,.12),
+                  inset 0 0 20px rgba(214,173,98,.08);
+    }
+
+    h1 {
+      font-size: clamp(23px, 7vw, 30px);
+      line-height: 1.25;
+      letter-spacing: 1px;
+      margin: 0 auto 13px;
+      font-weight: 600;
+    }
+
+    .description {
+      color: #8d8981;
+      font-size: 13px;
+      letter-spacing: 1px;
+      margin-bottom: 36px;
+    }
+
+    input {
+      display: block;
+      width: 100%;
+      height: 58px;
+      background: rgba(255,255,255,.035);
+      border: 1px solid rgba(214,173,98,.38);
+      border-radius: 12px;
+      outline: none;
+      color: white;
+      text-align: center;
+      font-size: 18px;
+      letter-spacing: 2px;
+      padding: 0 16px;
+      transition: border .2s, box-shadow .2s;
+    }
+
+    input:focus {
+      border-color: var(--gold);
+      box-shadow: 0 0 22px rgba(214,173,98,.12);
+    }
+
+    input::placeholder {
+      color: #69645b;
+      letter-spacing: 1px;
+      font-size: 14px;
+    }
+
+    button {
+      width: 100%;
+      height: 58px;
+      margin-top: 15px;
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(110deg, #a87b36, #f1d18b, #b78b48);
+      color: #17120a;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      cursor: pointer;
+      box-shadow: 0 5px 25px rgba(214,173,98,.16);
+      transition: transform .15s, filter .15s;
+    }
+
+    button:active {
+      transform: scale(.98);
+      filter: brightness(1.15);
+    }
+
+    .hint {
+      color: #625e56;
+      font-size: 10px;
+      letter-spacing: 2px;
+      margin-top: 25px;
+    }
+
+    .result {
+      display: none;
+      animation: appear .7s ease both;
+    }
+
+    .result.show {
+      display: block;
+    }
+
+    .result-title {
+      font-size: clamp(38px, 12vw, 54px);
+      font-weight: 900;
+      letter-spacing: 2px;
+      margin: 0 0 12px;
+      line-height: 1.1;
+    }
+
+    .success .result-title {
+      color: #ffe6aa;
+      text-shadow: 0 0 25px rgba(255,205,105,.65),
+                   0 0 65px rgba(255,180,60,.35);
+    }
+
+    .failure .result-title {
+      color: #fff;
+      text-shadow: 0 0 25px rgba(255,100,35,.6);
+    }
+
+    .result-subtitle {
+      color: #aaa39a;
+      font-size: 13px;
+      letter-spacing: 3px;
+      margin-bottom: 32px;
+    }
+
+    .reset {
+      background: transparent;
+      color: var(--gold-light);
+      border: 1px solid rgba(214,173,98,.55);
+      box-shadow: none;
+    }
+
+    .failure .reset {
+      color: #ffb18a;
+      border-color: rgba(255,130,80,.6);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .shake {
+      animation: shake .45s ease;
+    }
+
+    .flash {
+      position: fixed;
+      inset: 0;
+      background: white;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .flash.boom {
+      animation: flash .42s ease-out;
+    }
+
+    @keyframes appear {
+      from { opacity: 0; transform: translateY(14px) scale(.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    @keyframes shake {
+      0%,100% { transform: translate(0,0); }
+      15% { transform: translate(-8px,4px); }
+      30% { transform: translate(7px,-4px); }
+      45% { transform: translate(-6px,3px); }
+      60% { transform: translate(5px,-2px); }
+      75% { transform: translate(-3px,1px); }
+    }
+
+    @keyframes flash {
+      0% { opacity: .95; }
+      100% { opacity: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        transition-duration: .01ms !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <canvas id="effects"></canvas>
+  <div class="flash" id="flash"></div>
+
+  <main class="app" id="app">
+    <div class="brand">HUMAN CHECK</div>
+
+    <section id="checkScreen">
+      <div class="symbol">✦</div>
+
+      <h1>Напишите «коч»,<br>если вы не бот</h1>
+      <p class="description">ПРОЙДИТЕ ПРОСТУЮ ПРОВЕРКУ</p>
+
+      <input
+        id="answer"
+        type="text"
+        placeholder="Введите ответ..."
+        autocomplete="off"
+        autocapitalize="off"
+        aria-label="Введите ответ"
+      >
+
+      <button id="checkButton">ПРОВЕРИТЬ</button>
+
+      <div class="hint">HUMAN VERIFICATION SYSTEM</div>
     </section>
 
-    <section id="screen-result" class="screen" aria-live="polite">
-      <h2 id="result-title" class="result-title"></h2>
-      <p id="result-sub" class="result-sub"></p>
-      <button id="retry" type="button" class="btn btn--ghost">Попробовать снова</button>
+    <section id="resultScreen" class="result">
+      <div class="symbol" id="resultSymbol">✦</div>
+      <h2 class="result-title" id="resultTitle"></h2>
+      <p class="result-subtitle" id="resultSubtitle"></p>
+      <button class="reset" id="resetButton">ПОПРОБОВАТЬ СНОВА</button>
     </section>
   </main>
 
-  <p class="note">Шуточная проверка. Введённый текст никуда не отправляется.</p>
-  <div id="flash" aria-hidden="true"></div>
+  <script>
+    // Telegram Mini App
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      tg.setHeaderColor("#080808");
+      tg.setBackgroundColor("#080808");
+    }
 
-  <script src="app.js"></script>
+    const canvas = document.getElementById("effects");
+    const ctx = canvas.getContext("2d");
+    const app = document.getElementById("app");
+
+    let width, height, dpr;
+    let particles = [];
+    let animationStarted = false;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    window.addEventListener("resize", resize);
+    resize();
+
+    function random(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function addParticle(x, y, options = {}) {
+      const angle = random(0, Math.PI * 2);
+      const speed = random(options.minSpeed || 1, options.maxSpeed || 7);
+
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: random(options.minLife || 35, options.maxLife || 85),
+        maxLife: 85,
+        size: random(options.minSize || 1, options.maxSize || 4),
+        color: options.colors
+          ? options.colors[Math.floor(Math.random() * options.colors.length)]
+          : "#f5cf83",
+        gravity: options.gravity ?? 0.045,
+        drag: options.drag ?? 0.985,
+        type: options.type || "spark"
+      });
+    }
+
+    function burst(x, y, count, options = {}) {
+      for (let i = 0; i < count; i++) {
+        addParticle(x, y, options);
+      }
+    }
+
+    function fireworks() {
+      const x = random(width * .15, width * .85);
+      const y = random(height * .15, height * .65);
+
+      burst(x, y, 100, {
+        minSpeed: 1,
+        maxSpeed: 6,
+        minLife: 45,
+        maxLife: 100,
+        minSize: 1,
+        maxSize: 3.5,
+        gravity: .035,
+        colors: ["#ffe9b0", "#f7ca70", "#ffffff", "#d69b42"]
+      });
+
+      // Дополнительные золотые искры
+      for (let i = 0; i < 24; i++) {
+        addParticle(x, y, {
+          minSpeed: 2,
+          maxSpeed: 8,
+          minLife: 55,
+          maxLife: 110,
+          minSize: 1,
+          maxSize: 2,
+          gravity: .02,
+          colors: ["#fff4d6", "#d6ad62"]
+        });
+      }
+    }
+
+    function explosion() {
+      const x = width / 2;
+      const y = height / 2;
+
+      // Огненная вспышка и обломки
+      burst(x, y, 180, {
+        minSpeed: 2,
+        maxSpeed: 12,
+        minLife: 30,
+        maxLife: 85,
+        minSize: 2,
+        maxSize: 6,
+        gravity: .075,
+        drag: .97,
+        colors: ["#ffffff", "#ffedc2", "#ff9b42", "#f15b28", "#b93418"]
+      });
+
+      // Облако дыма
+      for (let i = 0; i < 55; i++) {
+        addParticle(x, y, {
+          minSpeed: .5,
+          maxSpeed: 5,
+          minLife: 55,
+          maxLife: 110,
+          minSize: 5,
+          maxSize: 14,
+          gravity: -.012,
+          drag: .98,
+          colors: ["#8b8178", "#5f554d", "#b3a397", "#302c2a"],
+          type: "smoke"
+        });
+      }
+
+      // Дополнительные оранжевые искры
+      burst(x, y, 55, {
+        minSpeed: 2,
+        maxSpeed: 10,
+        minLife: 40,
+        maxLife: 95,
+        minSize: 1,
+        maxSize: 3,
+        gravity: .05,
+        colors: ["#ffcf74", "#ff6d32", "#ffffff"]
+      });
+
+      app.classList.remove("shake");
+      void app.offsetWidth;
+      app.classList.add("shake");
+
+      const flash = document.getElementById("flash");
+      flash.classList.remove("boom");
+      void flash.offsetWidth;
+      flash.classList.add("boom");
+
+      if (navigator.vibrate) {
+        navigator.vibrate([70, 40, 120]);
+      }
+    }
+
+    function animate() {
+      ctx.clearRect(0, 0, width, height);
+
+      particles = particles.filter(p => p.life > 0);
+
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vx *= p.drag;
+        p.vy = p.vy * p.drag + p.gravity;
+        p.life--;
+
+        const alpha = Math.max(0, p.life / p.maxLife);
+
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+
+        if (p.type === "smoke") {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * (1 + (1 - alpha)), 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(animate);
+    }
+
+    if (!animationStarted) {
+      animationStarted = true;
+      animate();
+    }
+
+    // Звуки создаются программно, без внешних аудиофайлов.
+    // Браузер разрешает запуск звука после нажатия пользователя.
+    let audioContext = null;
+
+    function getAudio() {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return null;
+
+      if (!audioContext) {
+        audioContext = new AudioContext();
+      }
+
+      if (audioContext.state === "suspended") {
+        audioContext.resume();
+      }
+
+      return audioContext;
+    }
+
+    function tone(frequency, duration, volume, type = "sine", endFrequency = null) {
+      const audio = getAudio();
+      if (!audio) return;
+
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, audio.currentTime);
+
+      if (endFrequency) {
+        oscillator.frequency.exponentialRampToValueAtTime(
+          Math.max(1, endFrequency),
+          audio.currentTime + duration
+        );
+      }
+
+      gain.gain.setValueAtTime(volume, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        audio.currentTime + duration
+      );
+
+      oscillator.connect(gain);
+      gain.connect(audio.destination);
+      oscillator.start();
+      oscillator.stop(audio.currentTime + duration);
+    }
+
+    function successSound() {
+      tone(520, .35, .13, "sine", 780);
+      setTimeout(() => tone(780, .4, .12, "sine", 1050), 130);
+      setTimeout(() => tone(1050, .6, .1, "sine", 1350), 270);
+      setTimeout(() => tone(1350, .8, .07, "sine", 1600), 420);
+    }
+
+    function explosionSound() {
+      const audio = getAudio();
+      if (!audio) return;
+
+      const length = Math.floor(audio.sampleRate * .65);
+      const buffer = audio.createBuffer(1, length, audio.sampleRate);
+      const data = buffer.getChannelData(0);
+
+      for (let i = 0; i < length; i++) {
+        const fade = 1 - i / length;
+        data[i] = (Math.random() * 2 - 1) * fade * fade;
+      }
+
+      const noise = audio.createBufferSource();
+      const filter = audio.createBiquadFilter();
+      const gain = audio.createGain();
+
+      noise.buffer = buffer;
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(900, audio.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(80, audio.currentTime + .6);
+
+      gain.gain.setValueAtTime(.8, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, audio.currentTime + .65);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(audio.destination);
+      noise.start();
+
+      tone(100, .45, .2, "sawtooth", 35);
+    }
+
+    const checkScreen = document.getElementById("checkScreen");
+    const resultScreen = document.getElementById("resultScreen");
+    const answerInput = document.getElementById("answer");
+    const resultTitle = document.getElementById("resultTitle");
+    const resultSubtitle = document.getElementById("resultSubtitle");
+    const resultSymbol = document.getElementById("resultSymbol");
+
+    let isChecking = false;
+
+    function showResult(isHuman) {
+      if (isChecking) return;
+      isChecking = true;
+
+      checkScreen.classList.add("hidden");
+      resultScreen.className = "result show";
+
+      if (isHuman) {
+        resultScreen.classList.add("success");
+        resultTitle.textContent = "ВЫ НЕ БОТ";
+        resultSubtitle.textContent = "ПРОВЕРКА ПРОЙДЕНА";
+        resultSymbol.textContent = "✦";
+
+        // Несколько волн праздничных фейерверков
+        fireworks();
+        successSound();
+
+        setTimeout(fireworks, 250);
+        setTimeout(fireworks, 650);
+        setTimeout(fireworks, 1050);
+        setTimeout(fireworks, 1500);
+        setTimeout(fireworks, 1950);
+      } else {
+        resultScreen.classList.add("failure");
+        resultTitle.textContent = "БОТ";
+        resultSubtitle.textContent = "ВЫ НЕ ПРОШЛИ ПРОВЕРКУ";
+        resultSymbol.textContent = "✕";
+
+        explosion();
+        explosionSound();
+      }
+    }
+
+    document.getElementById("checkButton").addEventListener("click", () => {
+      const value = answerInput.value.trim().toLocaleLowerCase("ru-RU");
+
+      if (!value) {
+        answerInput.focus();
+        answerInput.placeholder = "Сначала введите ответ";
+        return;
+      }
+
+      // Проверка точного совпадения
+      showResult(value === "коч");
+    });
+
+    answerInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        document.getElementById("checkButton").click();
+      }
+    });
+
+    document.getElementById("resetButton").addEventListener("click", () => {
+      particles = [];
+      isChecking = false;
+
+      app.classList.remove("shake");
+      resultScreen.className = "result";
+      checkScreen.classList.remove("hidden");
+
+      answerInput.value = "";
+      answerInput.placeholder = "Введите ответ...";
+      answerInput.focus();
+    });
+  </script>
 </body>
 </html>
