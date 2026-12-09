@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="color-scheme" content="dark light">
+  <!-- Технический запрет сетевых запросов и отправки форм: введённый текст не покидает устройство -->
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">
+  <title>Human Check</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="fx" aria-hidden="true"></canvas>
+
+  <main id="app">
+    <section id="screen-main" class="screen is-active">
+      <h1 class="title">Напишите "коч", если вы не бот</h1>
+      <form id="form" novalidate>
+        <input id="answer" class="field" type="text" placeholder="Введите ответ..."
+               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+               enterkeyhint="done" maxlength="64" aria-label="Ответ">
+        <button type="submit" class="btn">Проверить</button>
+      </form>
+    </section>
+
+    <section id="screen-result" class="screen" aria-live="polite">
+      <h2 id="result-title" class="result-title"></h2>
+      <p id="result-sub" class="result-sub"></p>
+      <button id="retry" type="button" class="btn btn--ghost">Попробовать снова</button>
+    </section>
+  </main>
+
+  <p class="note">Шуточная проверка. Введённый текст никуда не отправляется.</p>
+  <div id="flash" aria-hidden="true"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
