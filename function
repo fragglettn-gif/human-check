@@ -1,0 +1,509 @@
+(function () {
+  'use strict';
+
+  var SECRET = 'коч'; // слово-пропуск
+
+  /* ================= Telegram Mini Apps SDK ================= */
+
+  var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : null;
+  var inTelegram = !!(tg && tg.platform && tg.platform !== 'unknown');
+
+  function safe(fn) { try { fn(); } catch (e) { /* метод не поддерживается клиентом */ } }
+  function supports(v) { return inTelegram && tg.isVersionAtLeast && tg.isVersionAtLeast(v); }
+
+  function haptic(type) {
+    if (!supports('6.1') || !tg.HapticFeedback) return;
+    safe(function () {
+      if (type === 'success' || type === 'error' || type === 'warning') {
+        tg.HapticFeedback.notificationOccurred(type);
+      } else {
+        tg.HapticFeedback.impactOccurred(type);
+      }
+    });
+  }
+
+  /* ================= Тема ================= */
+
+  var theme = 'dark';
+  var blend = 'lighter';
+
+  function applyTheme() {
+    if (inTelegram && tg.colorScheme) {
+      theme = tg.colorScheme === 'light' ? 'light' : 'dark';
+    } else {
+      theme = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+    }
+    blend = theme === 'dark' ? 'lighter' : 'source-over';
+    document.documentElement.setAttribute('data-theme', theme);
+
+    var bg = theme === 'light' ? '#F5F5F5' : '#101010';
+    if (supports('6.1')) safe(function () { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); });
+    if (supports('7.10')) safe(function () { tg.setBottomBarColor(bg); });
+  }
+
+  /* ================= Элементы ================= */
+
+  var form = document.getElementById('form');
+  var input = document.getElementById('answer');
+  var screenMain = document.getElementById('screen-main');
+  var screenResult = document.getElementById('screen-result');
+  var titleEl = document.getElementById('result-title');
+  var subEl = document.getElementById('result-sub');
+  var retryBtn = document.getElementById('retry');
+  var flashEl = document.getElementById('flash');
+  var canvas = document.getElementById('fx');
+  var ctx = canvas.getContext('2d');
+
+  /* ================= Настройки производительности ================= */
+
+  var mm = window.matchMedia ? window.matchMedia.bind(window) : null;
+  var reduced = !!(mm && mm('(prefers-reduced-motion: reduce)').matches);
+  var finePointer = !!(mm && mm('(pointer: fine)').matches);
+  var cores = navigator.hardwareConcurrency || 4;
+  var Q = reduced ? 0.4 : (cores <= 4 ? 0.7 : 1); // множитель количества частиц
+  var MAX_PARTICLES = 700;
+
+  /* ================= Canvas ================= */
+
+  var W = 0, H = 0, dpr = 1;
+
+  function resize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    var d = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === W && h === H && d === dpr) return;
+    W = w; H = h; dpr = d;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /* ================= Утилиты ================= */
+
+  var TAU = Math.PI * 2;
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function easeOutBack(x) {
+    var c1 = 1.70158, c3 = c1 + 1;
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  }
+
+  /* ================= Система частиц ================= */
+
+  var particles = [];
+  var queue = [];
+  var timers = [];
+  var running = false;
+  var lastT = 0;
+
+  function spawn(p) {
+    if (particles.length + queue.length < MAX_PARTICLES) {
+      p.max = p.life;
+      queue.push(p);
+    }
+    startLoop();
+  }
+
+  function later(ms, fn) { timers.push(setTimeout(fn, ms)); }
+
+  function clearFx() {
+    for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+    timers = [];
+    particles = [];
+    queue = [];
+    ctx.clearRect(0, 0, W, H);
+  }
+
+  function startLoop() {
+    if (running) return;
+    running = true;
+    lastT = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  function frame(t) {
+    var dt = clamp((t - lastT) / 1000, 0, 0.034);
+    lastT = t;
+
+    if (queue.length) {
+      for (var q = 0; q < queue.length; q++) particles.push(queue[q]);
+      queue = [];
+    }
+
+    ctx.clearRect(0, 0, W, H);
+
+    var n = 0;
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        if (p.done) p.done(p);
+        continue;
+      }
+      step(p, dt);
+      draw(p);
+      particles[n++] = p;
+    }
+    particles.length = n;
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+
+    if (n || queue.length) requestAnimationFrame(frame);
+    else running = false; // цикл останавливается, когда рисовать нечего
+  }
+
+  function step(p, dt) {
+    if (p.drag) {
+      var k = Math.exp(-p.drag * dt);
+      p.vx *= k; p.vy *= k;
+    }
+    if (p.g) p.vy += p.g * dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.spin) p.rot += p.spin * dt;
+    if (p.grow) p.r += p.grow * dt;
+  }
+
+  function star(x, y, R, jit, rot, color) {
+    var n = jit.length;
+    ctx.beginPath();
+    for (var i = 0; i < n; i++) {
+      var a = rot + (i / n) * TAU;
+      var rr = R * (i % 2 ? 0.58 : 1) * jit[i];
+      var px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+      if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function draw(p) {
+    var k = p.life / p.max; // 1 → 0
+    var e, a;
+
+    switch (p.kind) {
+      case 'spark':
+        a = Math.min(1, k * 1.6);
+        if (p.fin) a *= Math.min(1, (1 - k) * 6);
+        if (p.tw) a *= 0.55 + 0.45 * Math.sin(p.life * p.tw);
+        ctx.globalCompositeOperation = blend;
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = p.c;
+        ctx.lineWidth = p.r;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x - p.vx * p.tail, p.y - p.vy * p.tail);
+        ctx.lineTo(p.x + 0.01, p.y);
+        ctx.stroke();
+        break;
+
+      case 'halo':
+        var R = p.r * (1.3 - 0.3 * k);
+        var grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+        grad.addColorStop(0, p.c0);
+        grad.addColorStop(1, p.c1);
+        ctx.globalCompositeOperation = blend;
+        ctx.globalAlpha = k;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, R, 0, TAU);
+        ctx.fill();
+        break;
+
+      case 'smoke':
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, k * 1.4) * 0.92;
+        ctx.fillStyle = p.c;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, TAU);
+        ctx.fill();
+        break;
+
+      case 'debris':
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = Math.min(1, k * 2);
+        ctx.fillStyle = p.c;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2);
+        ctx.restore();
+        break;
+
+      case 'ring':
+        e = 1 - k;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = k;
+        ctx.strokeStyle = p.c;
+        ctx.lineWidth = p.w * k + 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * (1 - Math.pow(1 - e, 3)), 0, TAU);
+        ctx.stroke();
+        break;
+
+      case 'boom':
+        e = 1 - k;
+        var s = e < 0.3 ? easeOutBack(e / 0.3) : 1 + (e - 0.3) * 0.25;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = e < 0.55 ? 1 : Math.max(0, 1 - (e - 0.55) / 0.45);
+        star(p.x, p.y, p.r * s, p.jit, p.rot, '#FF7A1A');
+        star(p.x, p.y, p.r * s * 0.72, p.jit, p.rot + 0.26, '#FFC93C');
+        star(p.x, p.y, p.r * s * 0.4, p.jit, p.rot + 0.52, '#FFF6D6');
+        break;
+    }
+  }
+
+  /* ================= Фейерверк (успех) ================= */
+
+  // золото, белый, серебро; для светлой темы оттенки темнее, иначе их не видно на #F5F5F5
+  var PALETTE = {
+    dark:  ['255,215,120', '245,196,66', '255,255,255', '236,236,240', '192,192,200'],
+    light: ['201,151,26', '224,170,40', '120,120,128', '160,160,168', '90,90,96']
+  };
+
+  function burst(x, y) {
+    var pal = PALETTE[theme];
+    var main = pick(pal), accent = pick(pal);
+    var scale = clamp(Math.min(W, H) / 420, 0.75, 1.4);
+    var power = rand(190, 290) * scale;
+    var n = Math.round(rand(46, 64) * Q);
+
+    spawn({
+      kind: 'halo', x: x, y: y, vx: 0, vy: 0, r: power * 0.55, life: 0.45,
+      c0: 'rgba(' + main + ',0.55)', c1: 'rgba(' + main + ',0)'
+    });
+
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * TAU;
+      var v = power * (0.35 + 0.65 * Math.sqrt(Math.random()));
+      spawn({
+        kind: 'spark', x: x, y: y,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        g: 70, drag: 1.9, r: rand(1.4, 2.4), tail: 0.045,
+        life: rand(1.0, 1.7),
+        c: 'rgb(' + (Math.random() < 0.3 ? accent : main) + ')',
+        tw: Math.random() < 0.4 ? rand(18, 30) : 0
+      });
+    }
+  }
+
+  function rocket(tx, ty) {
+    var sx = tx + rand(-40, 40), sy = H + 10, T = rand(0.55, 0.8);
+    spawn({
+      kind: 'spark', x: sx, y: sy,
+      vx: (tx - sx) / T, vy: (ty - sy) / T,
+      r: 2.2, tail: 0.05, life: T,
+      c: 'rgb(' + PALETTE[theme][0] + ')',
+      done: function (p) { burst(p.x, p.y); }
+    });
+  }
+
+  // финал: медленный золотой дождь
+  function goldenRain() {
+    var pal = PALETTE[theme];
+    var n = Math.round(46 * Q);
+    for (var i = 0; i < n; i++) {
+      spawn({
+        kind: 'spark', fin: true,
+        x: rand(0, W), y: rand(-H * 0.1, H * 0.35),
+        vx: rand(-8, 8), vy: rand(20, 60),
+        g: 26, drag: 0.4, r: rand(1, 2), tail: 0.02,
+        life: rand(1.6, 2.8),
+        c: 'rgb(' + pal[(Math.random() * 2) | 0] + ')',
+        tw: rand(14, 26)
+      });
+    }
+  }
+
+  function fireworks() {
+    var count = Math.max(4, Math.round(8 * Q));
+    for (var i = 0; i < count; i++) {
+      later(i * 300 + rand(0, 140), function () {
+        rocket(W * rand(0.14, 0.86), H * rand(0.14, 0.42));
+      });
+    }
+    later(count * 300 + 900, goldenRain);
+  }
+
+  /* ================= Мультяшный взрыв (провал) ================= */
+
+  var SMOKE = {
+    dark:  ['#2c2c2c', '#3a3a3a', '#4a4a4a', '#5c5c5c'],
+    light: ['#8f8f8f', '#a8a8a8', '#bdbdbd', '#cfcfcf']
+  };
+
+  function explosion() {
+    var x = W / 2, y = H / 2;
+    var s = clamp(Math.min(W, H) / 420, 0.75, 1.5);
+    var i, a, v;
+
+    // вспышка
+    flashEl.classList.remove('is-on');
+    void flashEl.offsetWidth; // перезапуск CSS-анимации
+    flashEl.classList.add('is-on');
+
+    // тряска
+    if (!reduced) {
+      document.body.classList.add('shake');
+      later(650, function () { document.body.classList.remove('shake'); });
+    }
+
+    haptic('heavy');
+    later(140, function () { haptic('error'); });
+
+    // дым
+    var smokeN = Math.round(16 * Q);
+    for (i = 0; i < smokeN; i++) {
+      a = Math.random() * TAU;
+      v = rand(40, 150) * s;
+      spawn({
+        kind: 'smoke',
+        x: x + Math.cos(a) * rand(10, 50) * s,
+        y: y + Math.sin(a) * rand(10, 50) * s,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30,
+        drag: 1.6, g: -40,
+        r: rand(18, 34) * s, grow: rand(22, 40) * s,
+        life: rand(1.1, 1.9),
+        c: pick(SMOKE[theme])
+      });
+    }
+
+    // ударные кольца
+    spawn({ kind: 'ring', x: x, y: y, vx: 0, vy: 0, r: 230 * s, w: 10, life: 0.5, c: '#FFC93C' });
+    spawn({ kind: 'ring', x: x, y: y, vx: 0, vy: 0, r: 320 * s, w: 5, life: 0.7, c: '#FF7A1A' });
+
+    // «звезда» взрыва
+    var jit = [];
+    for (i = 0; i < 24; i++) jit.push(rand(0.82, 1.12));
+    spawn({ kind: 'boom', x: x, y: y, vx: 0, vy: 0, r: 150 * s, rot: rand(0, TAU), jit: jit, life: 0.75 });
+
+    // осколки
+    var debrisColors = ['#FF7A1A', '#FFC93C', '#E5484D', theme === 'dark' ? '#D9D9D9' : '#3A3A3A'];
+    var debrisN = Math.round(34 * Q);
+    for (i = 0; i < debrisN; i++) {
+      a = Math.random() * TAU;
+      v = rand(220, 620) * s;
+      spawn({
+        kind: 'debris', x: x, y: y,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120,
+        g: 900, drag: 0.8,
+        r: rand(3, 7) * s, rot: rand(0, TAU), spin: rand(-12, 12),
+        life: rand(0.8, 1.4),
+        c: pick(debrisColors)
+      });
+    }
+
+    // искры-лучи
+    var streakN = Math.round(18 * Q);
+    for (i = 0; i < streakN; i++) {
+      a = Math.random() * TAU;
+      v = rand(500, 900) * s;
+      spawn({
+        kind: 'spark', x: x, y: y,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        drag: 3, r: 3, tail: 0.05,
+        life: rand(0.35, 0.6),
+        c: Math.random() < 0.5 ? 'rgb(255,201,60)' : 'rgb(255,122,26)'
+      });
+    }
+  }
+
+  /* ================= Логика интерфейса ================= */
+
+  var busy = false;
+
+  function normalize(s) {
+    s = String(s || '');
+    if (s.normalize) s = s.normalize('NFC');
+    return s.trim().toLowerCase();
+  }
+
+  function nudge() {
+    input.classList.remove('nudge');
+    void input.offsetWidth;
+    input.classList.add('nudge');
+    haptic('warning');
+    input.focus();
+  }
+
+  function check() {
+    if (busy) return;
+
+    var value = normalize(input.value); // обрабатывается только локально
+    if (!value) { nudge(); return; }    // пустое поле — не ответ
+
+    busy = true;
+    var ok = value === SECRET;
+
+    input.blur();
+    screenMain.classList.remove('is-active');
+
+    later(300, function () { reveal(ok); });
+  }
+
+  function reveal(ok) {
+    resize();
+    screenResult.setAttribute('data-result', ok ? 'success' : 'fail');
+    titleEl.textContent = ok ? 'ВЫ НЕ БОТ' : 'БОТ';
+    subEl.textContent = ok ? 'Проверка пройдена' : 'Вы не прошли проверку';
+
+    if (ok) {
+      haptic('success');
+      fireworks();
+      later(650, showResult);
+    } else {
+      explosion();
+      later(520, showResult);
+    }
+  }
+
+  function showResult() {
+    screenResult.classList.add('is-active');
+  }
+
+  function reset() {
+    clearFx();
+    document.body.classList.remove('shake');
+    flashEl.classList.remove('is-on');
+    screenResult.classList.remove('is-active');
+    input.value = '';
+    haptic('light');
+
+    later(280, function () {
+      screenMain.classList.add('is-active');
+      busy = false;
+      if (finePointer) input.focus();
+    });
+  }
+
+  /* ================= Инициализация ================= */
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault(); // Enter и кнопка «Проверить» приходят сюда
+    check();
+  });
+
+  retryBtn.addEventListener('click', reset);
+  window.addEventListener('resize', resize);
+
+  if (tg) {
+    safe(function () { tg.ready(); });
+    safe(function () { tg.expand(); });
+    if (supports('7.7')) safe(function () { tg.disableVerticalSwipes(); });
+    safe(function () {
+      tg.onEvent('themeChanged', applyTheme);
+      tg.onEvent('viewportChanged', resize);
+    });
+  }
+
+  if (mm) {
+    var mq = mm('(prefers-color-scheme: light)');
+    if (mq.addEventListener) mq.addEventListener('change', applyTheme);
+  }
+
+  applyTheme();
+  resize();
+  if (finePointer) input.focus();
+})();
